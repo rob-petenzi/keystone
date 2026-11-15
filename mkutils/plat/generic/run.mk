@@ -25,12 +25,42 @@ ifneq ($(KEYSTONE_DEBUG),)
         QEMU_FLAGS += $(QEMU_DEBUG)
 endif
 
-run:
+.PHONY: run-qemu
+run-qemu:
 	$(call log,info,Starting QEMU)
 	$(BUILDROOT_BUILDDIR)/host/bin/qemu-system-riscv$(KEYSTONE_BITS) $(QEMU_FLAGS)
 
-debug-connect:
+.PHONY: debug-connect-qemu
+debug-connect-qemu:
 	$(call log,info,Connecting to QEMU)
 	$(BUILDROOT_BUILDDIR)/host/bin/riscv$(KEYSTONE_BITS)-buildroot-linux-gnu-gdb \
                 -iex "set KEYSTONE=$(KEYSTONE)" \
                 -x $(KEYSTONE)/scripts/gdb/generic.cfg
+
+######################
+## GEM5 run targets ##
+######################
+
+# gem5 needs to be cloned alongside keystone, they need to be in the same parent repo
+GEM5_BINARY ?= $(KEYSTONE)/../gem5/build/SPMP/gem5.opt
+GEM5_CONFIG := $(KEYSTONE)/mkutils/plat/gem5/keystone-fs.py
+M5TERM := $(KEYSTONE)/../gem5/util/term/m5term
+
+.PHONY: run-gem5
+run-gem5:
+	rm -rf m5out/
+	$(MAKE) -C "$(KEYSTONE)/../gem5/util/term"
+	# Stop gem5 on disconnect; attach after the Buildroot banner.
+	@$(GEM5_BINARY) --listener-mode=on $(GEM5_CONFIG) \
+		--buildroot-dir "$(BUILDROOT_BUILDDIR)" & \
+	sim_pid=$$!; \
+	trap 'kill "$$sim_pid" 2>/dev/null || true; wait "$$sim_pid" 2>/dev/null || true' EXIT; \
+	until grep -Fq 'Welcome to Buildroot' m5out/board.platform.terminal 2>/dev/null; do \
+		if ! kill -0 "$$sim_pid" 2>/dev/null; then \
+			echo "gem5 exited before Buildroot started"; \
+			wait "$$sim_pid"; \
+			exit 1; \
+		fi; \
+		sleep 0.2; \
+	done; \
+	"$(M5TERM)" localhost 3456

@@ -6,3 +6,4 @@ riscv/
 riscv64/
 riscv32/
 m5out/
+__pycache__/

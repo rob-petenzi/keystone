@@ -1,0 +1,23 @@
+#!/bin/sh
+
+case "${1:-start}" in
+    start)
+        grep -qw gem5_ckpt /proc/cmdline || exit 0
+        sync
+        /usr/bin/m5 checkpoint
+        /usr/bin/m5 readfile > /tmp/gem5-script.sh
+        if [ -s /tmp/gem5-script.sh ]; then
+            chmod +x /tmp/gem5-script.sh
+            /bin/sh /tmp/gem5-script.sh
+            rc=$?
+            echo "GEM5_SCRIPT_EXIT_CODE=$rc"
+            /usr/bin/m5 exit
+        fi
+        ;;
+    stop|restart)
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}" >&2
+        exit 1
+        ;;
+esac

@@ -35,6 +35,8 @@ define KEYSTONE_EXAMPLES_INSTALL_TARGET_CMDS
                 xargs -i{} $(INSTALL) -D -m 755 -t $(TARGET_DIR)/usr/share/keystone/examples/ {}
 endef
 
+KEYSTONE_EXAMPLES_EXTRA_HASH_PATHS := $(abspath $(KEYSTONE)/../beebs/include) $(abspath $(KEYSTONE)/../beebs/src)
+
 $(eval $(keystone-package))
 $(eval $(cmake-package))
 

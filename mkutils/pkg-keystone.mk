@@ -75,7 +75,7 @@ endef
 
 define inner-keystone-package
 
-$(2)_VERSION := $$(call keystone_hash_contents,$($(3)))
+$(2)_VERSION := $$(call keystone_hash_contents,$($(3)) $$($(2)_EXTRA_HASH_PATHS))
 $(2)_SITE = $($(3))
 $(2)_SITE_METHOD = local
 

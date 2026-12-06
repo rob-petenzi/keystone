@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include "edge/edge_call.h"
 #include "host/keystone.h"
@@ -153,22 +154,36 @@ run_enclave_lifecycle(
 }
 
 /**
- * Execute an untimed enclave warm-up run in a child process so any per-page
- * mmap mappings and descriptors leaked by libkeystone-host are reclaimed by
- * the kernel before the measured run.
+ * Parse the TRIALS environment variable (defaults to 1 if unset or invalid).
+ */
+static int
+get_trials() {
+  const char* env = std::getenv("TRIALS");
+  if (!env || !*env) {
+    return 1;
+  }
+  int t = std::atoi(env);
+  return (t > 0) ? t : 1;
+}
+
+/**
+ * Execute an enclave lifecycle in a child process so any per-page mmap mappings
+ * and descriptors leaked by libkeystone-host are reclaimed by the kernel
+ * between warm-up and each measured trial.
  */
 static bool
-run_enclave_warmup(const char* eapp, const char* runtime, const char* loader) {
+run_enclave_in_child(
+    const char* eapp, const char* runtime, const char* loader, bool measure, bool quiet) {
   std::fflush(stdout);
   pid_t pid = fork();
   if (pid < 0) {
     return false;
   }
   if (pid == 0) {
-    if (!silence_stdout()) {
+    if (quiet && !silence_stdout()) {
       _exit(126);
     }
-    bool ok = run_enclave_lifecycle(eapp, runtime, loader, false);
+    bool ok = run_enclave_lifecycle(eapp, runtime, loader, measure);
     _exit(ok ? 0 : 1);
   }
   int status = 0;
@@ -188,27 +203,33 @@ main(int argc, char** argv) {
   const char* eapp = argv[1];
   const char* runtime = argv[2];
   const char* loader = argv[3];
+  int trials = get_trials();
 
   if (!run_plain_process(eapp, true)) {
     std::printf("[FAIL] %s: plain warm-up failed\n", eapp);
     return 1;
   }
 
-  std::printf("[MODE] PLAIN %s\n", eapp);
-  if (!run_plain_process(eapp, false)) {
-    std::printf("[FAIL] %s: plain timed run failed\n", eapp);
-    return 1;
+  for (int t = 1; t <= trials; t++) {
+    std::printf("[MODE] PLAIN %s trial=%d/%d\n", eapp, t, trials);
+    std::fflush(stdout);
+    if (!run_plain_process(eapp, false)) {
+      std::printf("[FAIL] %s: plain timed run %d/%d failed\n", eapp, t, trials);
+      return 1;
+    }
   }
 
-  if (!run_enclave_warmup(eapp, runtime, loader)) {
+  if (!run_enclave_in_child(eapp, runtime, loader, false, true)) {
     std::printf("[FAIL] %s: enclave warm-up failed\n", eapp);
     return 1;
   }
 
-  std::printf("[MODE] EAPP %s\n", eapp);
-  std::fflush(stdout);
-  if (!run_enclave_lifecycle(eapp, runtime, loader, true)) {
-    return 1;
+  for (int t = 1; t <= trials; t++) {
+    std::printf("[MODE] EAPP %s trial=%d/%d\n", eapp, t, trials);
+    std::fflush(stdout);
+    if (!run_enclave_in_child(eapp, runtime, loader, true, false)) {
+      return 1;
+    }
   }
 
   std::printf("[PASS] %s\n", eapp);
